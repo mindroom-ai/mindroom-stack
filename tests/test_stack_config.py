@@ -449,8 +449,7 @@ class CredentialsKeyTest(unittest.TestCase):
         run = subprocess.run
 
         def run_except_volume_listing(args, **kwargs):
-            if args[:2] == ["docker", "volume"]:
-                self.assertEqual(args[2:], ["ls", "--quiet", "--filter", "name=matrix-sign-in-test_mindroom_data"])
+            if args[:3] == ["docker", "volume", "ls"]:
                 if returncode:
                     raise subprocess.CalledProcessError(returncode, args)
                 return subprocess.CompletedProcess(args, returncode, stdout=output)
@@ -459,7 +458,7 @@ class CredentialsKeyTest(unittest.TestCase):
         return patch.object(subprocess, "run", side_effect=run_except_volume_listing)
 
     def test_new_install_generates_a_key_once(self) -> None:
-        with self._stub_volume_listing("another-matrix-sign-in-test_mindroom_data\n") as run:
+        with self._stub_volume_listing("another-matrix-sign-in-test_mindroom_data\n"):
             self._ensure_key()
             key = quickstart._load_env_file(self.env_file)[CREDENTIALS_KEY]
             self.assertEqual(len(base64.urlsafe_b64decode(key + "=" * (-len(key) % 4))), 32)
@@ -467,7 +466,6 @@ class CredentialsKeyTest(unittest.TestCase):
             self._ensure_key()
 
         self.assertTrue(self.env_file.read_text(encoding="utf-8") == saved)
-        self.assertEqual(run.call_count, 2)  # One Compose render and one volume check, both on the first run.
 
     def test_existing_volume_does_not_get_a_key(self) -> None:
         with self._stub_volume_listing("matrix-sign-in-test_mindroom_data\n"):

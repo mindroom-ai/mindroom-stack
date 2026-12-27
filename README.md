@@ -107,14 +107,10 @@ machine running the stack.
    [OAuth Integration Framework](https://docs.mindroom.chat/oauth-framework/),
    and for Google
    [Google Services OAuth](https://docs.mindroom.chat/deployment/google-services-oauth/)).
-   This stack's agents are shared, so their accounts, such as Google Drive, are
-   connected in the MindRoom UI too. Google accepts plain HTTP only for
-   `localhost`, so Google accounts connect only while `CLIENT_MINDROOM_URL` is
-   a `localhost` or HTTPS address. Accounts that are always per user, such as
-   GitHub, are connected by each user from Settings, Agents & connections,
-   Connected accounts, **Open Connections** in the client. The Computer button in agent rooms needs
-   worker computers, which this stack does not set up; see
-   [Worker Computers](https://docs.mindroom.chat/tools/worker-computer/).
+   This stack's agents are shared, so their accounts, such as Google Drive, are connected in the MindRoom UI too.
+   Google accepts plain HTTP only for `localhost`, so Google accounts connect only while `CLIENT_MINDROOM_URL` is a `localhost` or HTTPS address.
+   Each user can connect their own accounts, such as GitHub, from **Settings → Agents & servers → Connected accounts → Open Connections** in Chat.
+   The Computer button in agent rooms needs [worker computers](https://docs.mindroom.chat/tools/worker-computer/), which this stack does not set up.
 
 The default `config/config.yaml` is set up for a shared local dev lobby:
 - it uses Anthropic Claude Opus by default while following the current MindRoom starter structure
@@ -127,13 +123,17 @@ The default `config/config.yaml` is set up for a shared local dev lobby:
 
 The `matrix_user` tool lets Mind use your account in unencrypted rooms, and asks for approval before writing as you.
 Other members see what Mind posts in a shared room and can also see anything it reads from your account and repeats there, including private messages.
-Before connecting, follow the [owner-only template](#owner-accounts-and-managed-agent-accounts) in `config/config.yaml` to give your account explicit access to Mind; `access.current_room_members` alone does not grant access to Connections.
+Mind's shell runs inside the MindRoom process, so it can access saved logins and bypass write approval.
+Before connecting, apply the entire [owner-only template](#owner-accounts-and-managed-agent-accounts) in `config/config.yaml`, including turning off `access.current_room_members`; just adding yourself to the access list is not enough.
+The **Connect** card inside MindRoom Chat requires a recent Chat image.
+If the card is missing in Chat, open `/connections/` at your dashboard URL (by default `http://localhost:8765/connections/`) and, if prompted to sign in, use **Open in Browser** from Connections in web Chat.
 Open **Connections → Agents & tools**, select **Connect** for your Matrix account, and approve the device code on your homeserver as the same account.
 
 This needs a MindRoom image with Matrix account sign-in and `MATRIX_PUBLIC_HOMESERVER` support, and a Tuwunel image with native OIDC device sign-in.
 If you access the stack from another device, use an HTTPS `CLIENT_HOMESERVER_URL` for device sign-in; plain HTTP works only on loopback.
 
-Quickstart generates the credential encryption key before creating a new MindRoom data volume, but never adds it automatically to an existing volume.
+Quickstart generates the credential encryption key only if the current Compose project's MindRoom data volume is absent.
+Projects run from the same checkout share its `.env` by default, so use a separate checkout or a separate env file for a second project.
 **Do not set the key on an existing install until you have backed up its data and planned to migrate or re-enter any saved credentials: enabling encryption makes existing plaintext credentials and the plaintext egress broker CA key unreadable.**
 See [Matrix Account](https://docs.mindroom.chat/connections-portal/#matrix-account) for the backend requirements.
 When ready to opt in, or for a fresh manual install, add `MINDROOM_CREDENTIALS_ENCRYPTION_KEY` to `.env` if neither `.env` nor your shell already sets it:

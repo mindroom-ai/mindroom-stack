@@ -236,7 +236,7 @@ def _ensure_credentials_encryption_key(env_values: dict[str, str]) -> None:
         return
     try:
         volumes = subprocess.run(
-            ["docker", "volume", "ls", "--quiet", "--filter", f"name={volume}"],
+            ["docker", "volume", "ls", "--quiet"],
             cwd=STACK_ROOT,
             check=True,
             capture_output=True,
