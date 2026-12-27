@@ -133,7 +133,7 @@ This needs a MindRoom image with Matrix account sign-in and `MATRIX_PUBLIC_HOMES
 If you access the stack from another device, use an HTTPS `CLIENT_HOMESERVER_URL` for device sign-in; plain HTTP works only on loopback.
 
 Quickstart generates the credential encryption key only if the current Compose project's MindRoom data volume is absent.
-Projects run from the same checkout share its `.env` by default, so use a separate checkout or a separate env file for a second project.
+For a second project, use a separate checkout and set a different `COMPOSE_PROJECT_NAME` and different host ports in its `.env`; otherwise both checkouts use the same data volumes.
 **Do not set the key on an existing install until you have backed up its data and planned to migrate or re-enter any saved credentials: enabling encryption makes existing plaintext credentials and the plaintext egress broker CA key unreadable.**
 See [Matrix Account](https://docs.mindroom.chat/connections-portal/#matrix-account) for the backend requirements.
 When ready to opt in, or for a fresh manual install, add `MINDROOM_CREDENTIALS_ENCRYPTION_KEY` to `.env` if neither `.env` nor your shell already sets it:

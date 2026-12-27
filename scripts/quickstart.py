@@ -249,7 +249,8 @@ def _ensure_credentials_encryption_key(env_values: dict[str, str]) -> None:
     if volume in volumes:
         print(
             f"Not generating {CREDENTIALS_ENCRYPTION_KEY}: the MindRoom data volume already exists. "
-            "Setting it can make saved plaintext credentials unreadable; see Matrix Account Sign-In in README.md."
+            "Setting a new key can make saved credentials unreadable; if this volume was already encrypted, restore "
+            "its original key. See Matrix Account Sign-In in README.md."
         )
         return
 
