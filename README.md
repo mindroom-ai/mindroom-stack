@@ -27,6 +27,7 @@ On first run, `./scripts/quickstart.py` will:
 - record the invoking host UID/GID in `.env` so bind-mounted files remain editable
 - stop with a clear error until at least one provider key is configured
 - generate a `MINDROOM_API_KEY` in `.env`, which the MindRoom UI login asks for
+- generate a `MINDROOM_CREDENTIALS_ENCRYPTION_KEY` in `.env` for [Matrix account sign-in](#matrix-account-sign-in) if the MindRoom data volume does not exist
 - check that the MindRoom image accepts `config/config.yaml`, and say to run `docker compose pull` when it is older
 - start `docker compose`
 - wait until MindRoom, the client, and the managed rooms are actually ready
@@ -106,14 +107,10 @@ machine running the stack.
    [OAuth Integration Framework](https://docs.mindroom.chat/oauth-framework/),
    and for Google
    [Google Services OAuth](https://docs.mindroom.chat/deployment/google-services-oauth/)).
-   This stack's agents are shared, so their accounts, such as Google Drive, are
-   connected in the MindRoom UI too. Google accepts plain HTTP only for
-   `localhost`, so Google accounts connect only while `CLIENT_MINDROOM_URL` is
-   a `localhost` or HTTPS address. Accounts that are always per user, such as
-   GitHub, are connected by each user from Settings, Agents & connections,
-   Connected accounts, **Open Connections** in the client. The Computer button in agent rooms needs
-   worker computers, which this stack does not set up; see
-   [Worker Computers](https://docs.mindroom.chat/tools/worker-computer/).
+   This stack's agents are shared, so their accounts, such as Google Drive, are connected in the MindRoom UI too.
+   Google accepts plain HTTP only for `localhost`, so Google accounts connect only while `CLIENT_MINDROOM_URL` is a `localhost` or HTTPS address.
+   Each user can connect their own accounts, such as GitHub, from **Settings → Agents & servers → Connected accounts → Open Connections** in Chat.
+   The Computer button in agent rooms needs [worker computers](https://docs.mindroom.chat/tools/worker-computer/), which this stack does not set up.
 
 The default `config/config.yaml` is set up for a shared local dev lobby:
 - it uses Anthropic Claude Opus by default while following the current MindRoom starter structure
@@ -121,6 +118,32 @@ The default `config/config.yaml` is set up for a shared local dev lobby:
 - managed rooms use multi-user/public access
 - both `lobby` and `personal` are published to the room directory
 - fresh local users are authorized by default
+
+## Matrix Account Sign-In
+
+The `matrix_user` tool lets Mind use your account in unencrypted rooms, and asks for approval before writing as you.
+Other members see what Mind posts in a shared room and can also see anything it reads from your account and repeats there, including private messages.
+Mind's shell runs inside the MindRoom process, so it can access saved logins and bypass write approval.
+Before connecting, apply the entire [owner-only template](#owner-accounts-and-managed-agent-accounts) in `config/config.yaml`, including turning off `access.current_room_members`; just adding yourself to the access list is not enough.
+The **Connect** card inside MindRoom Chat requires a recent Chat image.
+If the card is missing in Chat, open `/connections/` at your dashboard URL (by default `http://localhost:8765/connections/`) and, if prompted to sign in, use **Open in Browser** from Connections in web Chat.
+Open **Connections → Agents & tools**, select **Connect** for your Matrix account, and approve the device code on your homeserver as the same account.
+
+This needs a MindRoom image with Matrix account sign-in and `MATRIX_PUBLIC_HOMESERVER` support, and a Tuwunel image with native OIDC device sign-in.
+If you access the stack from another device, use an HTTPS `CLIENT_HOMESERVER_URL` for device sign-in; plain HTTP works only on loopback.
+
+Quickstart generates the credential encryption key only if the current Compose project's MindRoom data volume is absent.
+For a second project, use a separate checkout and set a different `COMPOSE_PROJECT_NAME` and different host ports in its `.env`; otherwise both checkouts use the same data volumes.
+**Do not set the key on an existing install until you have backed up its data and planned to migrate or re-enter any saved credentials: enabling encryption makes existing plaintext credentials and the plaintext egress broker CA key unreadable.**
+See [Matrix Account](https://docs.mindroom.chat/connections-portal/#matrix-account) for the backend requirements.
+When ready to opt in, or for a fresh manual install, add `MINDROOM_CREDENTIALS_ENCRYPTION_KEY` to `.env` if neither `.env` nor your shell already sets it:
+
+```bash
+printf '\nMINDROOM_CREDENTIALS_ENCRYPTION_KEY=%s\n' "$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" >> .env
+```
+
+Keep the key private and back it up with your data, because replacing or losing it makes encrypted credentials unreadable.
+Run `docker compose up -d` to apply the new setting.
 
 ## Owner Accounts And Managed Agent Accounts
 
