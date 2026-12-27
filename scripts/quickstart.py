@@ -31,6 +31,7 @@ DEFAULT_DASHBOARD_URL = f"http://localhost:{DEFAULT_DASHBOARD_PORT}"
 
 # The earlier MindRoom Chat app, which gets no updates, as .env.example files from March to July 2026 named it.
 RETIRED_CLIENT_IMAGE = "ghcr.io/mindroom-ai/mindroom-cinny:latest"
+CREDENTIALS_ENCRYPTION_KEY = "MINDROOM_CREDENTIALS_ENCRYPTION_KEY"
 
 PROVIDER_KEYS = (
     "ANTHROPIC_API_KEY",
@@ -205,6 +206,55 @@ def _compose_config() -> dict[str, Any]:
         return json.loads(_compose_output("config", "--format", "json"))
     except subprocess.CalledProcessError as exc:
         raise QuickstartError(f"docker compose config failed: {(exc.stderr or exc.output or '').strip()}") from exc
+
+
+def _ensure_credentials_encryption_key(env_values: dict[str, str]) -> None:
+    if CREDENTIALS_ENCRYPTION_KEY in env_values or CREDENTIALS_ENCRYPTION_KEY in os.environ:
+        return
+    config = _compose_config()
+    mindroom = config["services"]["mindroom"]
+    environment = mindroom.get("environment", {})
+    # Compose also resolves keys from custom dotenv files; a deliberate blank counts as set.
+    if environment.get(CREDENTIALS_ENCRYPTION_KEY) is not None:
+        return
+    # Don't leave a dormant key that could take effect after Compose has saved plaintext credentials.
+    if os.getenv("COMPOSE_ENV_FILES") or os.getenv("COMPOSE_DISABLE_ENV_FILE", "").lower() in {"1", "t", "true"}:
+        print(f"Not generating {CREDENTIALS_ENCRYPTION_KEY}: Compose is configured not to use the default .env.")
+        return
+
+    source = next(
+        (
+            mount["source"]
+            for mount in mindroom.get("volumes", [])
+            if mount["type"] == "volume" and mount["target"] == environment.get("MINDROOM_STORAGE_PATH")
+        ),
+        None,
+    )
+    volume = config.get("volumes", {}).get(source, {}).get("name")
+    if not volume:
+        print(f"Not generating {CREDENTIALS_ENCRYPTION_KEY}: Compose did not resolve a MindRoom data volume name.")
+        return
+    try:
+        volumes = subprocess.run(
+            ["docker", "volume", "ls", "--quiet", "--filter", f"name={volume}"],
+            cwd=STACK_ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        ).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        print(f"Not generating {CREDENTIALS_ENCRYPTION_KEY}: could not list Docker volumes to verify a new install.")
+        return
+    if volume in volumes:
+        print(
+            f"Not generating {CREDENTIALS_ENCRYPTION_KEY}: the MindRoom data volume already exists. "
+            "Setting it can make saved plaintext credentials unreadable; see Matrix Account Sign-In in README.md."
+        )
+        return
+
+    _append_env_values(env_values, "Credential encryption key.", {CREDENTIALS_ENCRYPTION_KEY: secrets.token_urlsafe(32)})
+    print(f"Generated {CREDENTIALS_ENCRYPTION_KEY} in .env for Matrix account sign-in.")
 
 
 def _refuse_retired_client_image() -> None:
@@ -424,6 +474,8 @@ def main() -> int:
         if not args.wait_only:
             _ensure_dashboard_api_key(env_values)
             _refuse_retired_client_image()
+            # The permissions check can create the data volume even if the stack never starts.
+            _ensure_credentials_encryption_key(env_values)
             _validate_config_with_image()
             print("Starting docker compose stack...")
             try:

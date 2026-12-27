@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -13,6 +14,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = ROOT / "config" / "config.yaml"
+CREDENTIALS_KEY = "MINDROOM_CREDENTIALS_ENCRYPTION_KEY"
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import quickstart  # noqa: E402
@@ -26,6 +28,7 @@ def _load_compose_config(test_case: unittest.TestCase, env_text: str = "") -> di
 
     # Render the shipped defaults, not the operator's .env or shell overrides of compose variables.
     variables = set(re.findall(r"\$\{([A-Z0-9_]+)", (ROOT / "compose.yaml").read_text(encoding="utf-8")))
+    variables.add(CREDENTIALS_KEY)  # A pass-through, not an interpolation.
     environment = {key: value for key, value in os.environ.items() if key not in variables}
     with tempfile.NamedTemporaryFile("w", suffix=".env") as env_file:
         env_file.write(env_text)
@@ -38,6 +41,7 @@ def _load_compose_config(test_case: unittest.TestCase, env_text: str = "") -> di
             text=True,
             env=environment,
         )
+    test_case.assertNotIn(CREDENTIALS_KEY, result.stderr)
     return json.loads(result.stdout)
 
 
@@ -64,8 +68,17 @@ def _load_stack_config() -> dict:
         if lines[index][1].startswith("- "):
             items = []
             while index < len(lines) and lines[index][0] == indent and lines[index][1].startswith("- "):
-                items.append(_parse_scalar(lines[index][1][2:].strip()))
+                item = lines[index][1][2:].strip()
                 index += 1
+                key, separator, value = item.partition(": ")
+                if separator:
+                    entry = {key: _parse_scalar(value)}
+                    if index < len(lines) and lines[index][0] > indent:
+                        rest, index = parse_block(index, lines[index][0])
+                        entry.update(rest)
+                    items.append(entry)
+                else:
+                    items.append(_parse_scalar(item))
             return items, index
 
         data = {}
@@ -150,6 +163,31 @@ class StackConfigTest(unittest.TestCase):
         services = _load_compose_config(self, "MINDROOM_API_KEY=secret\n")["services"]
 
         self.assertEqual(services["mindroom"]["environment"]["MINDROOM_API_KEY"], "secret")
+
+    def test_matrix_account_sign_in_compose_wiring(self) -> None:
+        services = _load_compose_config(self)["services"]
+        self.assertEqual(services["mindroom"]["environment"]["MATRIX_PUBLIC_HOMESERVER"], "http://localhost:8008")
+        self.assertEqual(services["tuwunel"]["environment"]["TUWUNEL_WELL_KNOWN__CLIENT"], "http://localhost:8008")
+        self.assertIsNone(services["mindroom"]["environment"].get(CREDENTIALS_KEY))
+
+        public_url = "https://matrix.example.test"
+        services = _load_compose_config(
+            self, f"CLIENT_HOMESERVER_URL={public_url}\n{CREDENTIALS_KEY}=test\n"
+        )["services"]
+        self.assertEqual(services["tuwunel"]["environment"]["TUWUNEL_AUTHENTICATION__OIDC__NATIVE_AUTH"], "true")
+        self.assertEqual(services["tuwunel"]["environment"]["TUWUNEL_WELL_KNOWN__CLIENT"], public_url)
+        self.assertEqual(services["mindroom"]["environment"]["MATRIX_PUBLIC_HOMESERVER"], public_url)
+        self.assertEqual(services["mindroom"]["environment"]["MATRIX_HOMESERVER"], "http://tuwunel:8008")
+        self.assertEqual(services["mindroom"]["environment"][CREDENTIALS_KEY], "test")
+
+    def test_matrix_user_is_deferred_and_only_its_writes_gain_approval(self) -> None:
+        config = _load_stack_config()
+
+        self.assertIn({"name": "matrix_user", "defer": True}, config["agents"]["mind"]["tools"])
+        self.assertEqual(config["agents"]["assistant"]["tools"], [])
+        self.assertEqual(
+            config["tool_approval"], {"rules": [{"match": "matrix_user_write", "action": "require_approval"}]}
+        )
 
     def test_stack_config_documents_model_provider_alternatives(self) -> None:
         config_text = CONFIG_PATH.read_text(encoding="utf-8")
@@ -384,6 +422,75 @@ class StackConfigTest(unittest.TestCase):
 
         self.assertFalse(_is_meaningful_assistant_body(provider_error, "MARKER-123"))
         self.assertTrue(_is_meaningful_assistant_body("done MARKER-123", "MARKER-123"))
+
+
+class CredentialsKeyTest(unittest.TestCase):
+    def setUp(self) -> None:
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        root = Path(temp_dir.name)
+        shutil.copyfile(ROOT / "compose.yaml", root / "compose.yaml")
+        self.env_file = root / ".env"
+        self.env_file.write_text("COMPOSE_PROJECT_NAME=matrix-sign-in-test\n", encoding="utf-8")
+        for patcher in (
+            patch.object(quickstart, "STACK_ROOT", root),
+            patch.object(quickstart, "ENV_FILE", self.env_file),
+            patch.dict(os.environ, {"PATH": os.environ["PATH"], "HOME": str(Path.home())}, clear=True),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _ensure_key(self) -> None:
+        quickstart._ensure_credentials_encryption_key(quickstart._load_env_file(self.env_file))
+
+    def _stub_volume_listing(self, output: str = "", *, returncode: int = 0):
+        if shutil.which("docker") is None:
+            self.skipTest("docker executable not available in PATH")
+        run = subprocess.run
+
+        def run_except_volume_listing(args, **kwargs):
+            if args[:2] == ["docker", "volume"]:
+                self.assertEqual(args[2:], ["ls", "--quiet", "--filter", "name=matrix-sign-in-test_mindroom_data"])
+                if returncode:
+                    raise subprocess.CalledProcessError(returncode, args)
+                return subprocess.CompletedProcess(args, returncode, stdout=output)
+            return run(args, **kwargs)
+
+        return patch.object(subprocess, "run", side_effect=run_except_volume_listing)
+
+    def test_new_install_generates_a_key_once(self) -> None:
+        with self._stub_volume_listing("another-matrix-sign-in-test_mindroom_data\n") as run:
+            self._ensure_key()
+            key = quickstart._load_env_file(self.env_file)[CREDENTIALS_KEY]
+            self.assertEqual(len(base64.urlsafe_b64decode(key + "=" * (-len(key) % 4))), 32)
+            saved = self.env_file.read_text(encoding="utf-8")
+            self._ensure_key()
+
+        self.assertTrue(self.env_file.read_text(encoding="utf-8") == saved)
+        self.assertEqual(run.call_count, 2)  # One Compose render and one volume check, both on the first run.
+
+    def test_existing_volume_does_not_get_a_key(self) -> None:
+        with self._stub_volume_listing("matrix-sign-in-test_mindroom_data\n"):
+            self._ensure_key()
+
+        self.assertNotIn(CREDENTIALS_KEY, quickstart._load_env_file(self.env_file))
+
+    def test_failed_volume_check_does_not_generate_a_key(self) -> None:
+        with self._stub_volume_listing(returncode=1):
+            self._ensure_key()
+
+        self.assertNotIn(CREDENTIALS_KEY, quickstart._load_env_file(self.env_file))
+
+    def test_explicit_key_in_shell_or_env_file_is_kept(self) -> None:
+        original = self.env_file.read_text(encoding="utf-8")
+        with patch.dict(os.environ, {CREDENTIALS_KEY: "test"}):
+            self._ensure_key()
+        self.assertEqual(self.env_file.read_text(encoding="utf-8"), original)
+
+        configured = f"{original}{CREDENTIALS_KEY}=\n"  # An explicit blank is respected too.
+        self.env_file.write_text(configured, encoding="utf-8")
+        self._ensure_key()
+        self.assertEqual(self.env_file.read_text(encoding="utf-8"), configured)
 
 
 if __name__ == "__main__":

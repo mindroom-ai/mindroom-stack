@@ -27,6 +27,7 @@ On first run, `./scripts/quickstart.py` will:
 - record the invoking host UID/GID in `.env` so bind-mounted files remain editable
 - stop with a clear error until at least one provider key is configured
 - generate a `MINDROOM_API_KEY` in `.env`, which the MindRoom UI login asks for
+- generate a `MINDROOM_CREDENTIALS_ENCRYPTION_KEY` in `.env` for [Matrix account sign-in](#matrix-account-sign-in) if the MindRoom data volume does not exist
 - check that the MindRoom image accepts `config/config.yaml`, and say to run `docker compose pull` when it is older
 - start `docker compose`
 - wait until MindRoom, the client, and the managed rooms are actually ready
@@ -121,6 +122,28 @@ The default `config/config.yaml` is set up for a shared local dev lobby:
 - managed rooms use multi-user/public access
 - both `lobby` and `personal` are published to the room directory
 - fresh local users are authorized by default
+
+## Matrix Account Sign-In
+
+The `matrix_user` tool lets Mind use your account in unencrypted rooms, and asks for approval before writing as you.
+Other members see what Mind posts in a shared room and can also see anything it reads from your account and repeats there, including private messages.
+Before connecting, follow the [owner-only template](#owner-accounts-and-managed-agent-accounts) in `config/config.yaml` to give your account explicit access to Mind; `access.current_room_members` alone does not grant access to Connections.
+Open **Connections → Agents & tools**, select **Connect** for your Matrix account, and approve the device code on your homeserver as the same account.
+
+This needs a MindRoom image with Matrix account sign-in and `MATRIX_PUBLIC_HOMESERVER` support, and a Tuwunel image with native OIDC device sign-in.
+If you access the stack from another device, use an HTTPS `CLIENT_HOMESERVER_URL` for device sign-in; plain HTTP works only on loopback.
+
+Quickstart generates the credential encryption key before creating a new MindRoom data volume, but never adds it automatically to an existing volume.
+**Do not set the key on an existing install until you have backed up its data and planned to migrate or re-enter any saved credentials: enabling encryption makes existing plaintext credentials and the plaintext egress broker CA key unreadable.**
+See [Matrix Account](https://docs.mindroom.chat/connections-portal/#matrix-account) for the backend requirements.
+When ready to opt in, or for a fresh manual install, add `MINDROOM_CREDENTIALS_ENCRYPTION_KEY` to `.env` if neither `.env` nor your shell already sets it:
+
+```bash
+printf '\nMINDROOM_CREDENTIALS_ENCRYPTION_KEY=%s\n' "$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" >> .env
+```
+
+Keep the key private and back it up with your data, because replacing or losing it makes encrypted credentials unreadable.
+Run `docker compose up -d` to apply the new setting.
 
 ## Owner Accounts And Managed Agent Accounts
 

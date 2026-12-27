@@ -140,6 +140,8 @@ agents:
       - browser
       - scheduler
       - matrix_message
+      - name: matrix_user
+        defer: true
       - thread_tags
       - config_manager
     skills:
@@ -222,6 +224,12 @@ memory:
 # 6. Add the platform administrator:
 # administrators:
 #   - "@your-user:matrix.localhost"
+
+tool_approval:
+  rules:
+    # Ask before acting as the user on Matrix.
+    - match: matrix_user_write
+      action: require_approval
 
 defaults:
   # Lets the shell run in the MindRoom process while it has no worker. Its
