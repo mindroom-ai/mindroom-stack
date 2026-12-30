@@ -87,6 +87,12 @@ CLIENT_MINDROOM_URL=http://<host-ip>:8765
 MindRoom then expects to be opened at `CLIENT_MINDROOM_URL`, including from the
 machine running the stack.
 
+### Running Docker in a Linux VM
+
+The Docker daemon must see the checkout's bind mounts: `config/` must be writable and support the permissions service's `chown`, `mind_data/` must be writable by the MindRoom runtime UID/GID, and `client-config.json` must be readable.
+If your shared filesystem cannot meet these requirements, place the checkout on the guest filesystem and run Compose there.
+Host and guest loopback are separate, so if the published ports are not forwarded to the host, run quickstart and the smoke test inside the guest with guest-reachable URLs.
+
 ## First Login (MindRoom Client)
 
 1) Open the MindRoom client. By default that is http://localhost:8080.
@@ -181,13 +187,25 @@ If `matrix.localhost` doesn’t resolve on your device, either:
 - use `http://<host-ip>:8008`, or
 - add a hosts entry for `matrix.localhost` pointing at your host IP.
 
-To verify the full flow against a running stack:
+## Smoke Test
+
+After starting the stack with a working provider key, run the smoke test from the stack checkout.
+With the default URLs:
 
 ```bash
 python3 scripts/stack_smoke_test.py --restart-check
 ```
 
-Run it after the stack is up and at least one working provider key is configured.
+If you set `CLIENT_HOMESERVER_URL`, configure it without a trailing slash and pass that exact URL as `--homeserver`.
+The address must be reachable from where you run the test and must match the URL in the client's served `config.json` literally, so `localhost` and `127.0.0.1` are not interchangeable here.
+For example, with `CLIENT_HOMESERVER_URL=http://127.0.0.1:8008`:
+
+```bash
+python3 scripts/stack_smoke_test.py --restart-check --homeserver http://127.0.0.1:8008
+```
+
+If you change `HOST_CLIENT_PORT` or `HOST_DASHBOARD_PORT`, use `--client-url` or `--dashboard-url`, respectively, to pass the corresponding reachable URLs.
+If you change `MATRIX_SERVER_NAME`, use it instead of `matrix.localhost` in `--assistant-room-alias`, `--mind-room-alias`, `--assistant-user-id`, and `--mind-user-id`.
 
 This checks:
 - homeserver, dashboard, and client reachability
