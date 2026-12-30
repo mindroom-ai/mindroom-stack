@@ -196,7 +196,7 @@ With the default URLs:
 python3 scripts/stack_smoke_test.py --restart-check
 ```
 
-If you set `CLIENT_HOMESERVER_URL`, pass that exact URL as `--homeserver`.
+If you set `CLIENT_HOMESERVER_URL`, configure it without a trailing slash and pass that exact URL as `--homeserver`.
 The address must be reachable from where you run the test and must match the URL in the client's served `config.json` literally, so `localhost` and `127.0.0.1` are not interchangeable here.
 For example, with `CLIENT_HOMESERVER_URL=http://127.0.0.1:8008`:
 
@@ -205,6 +205,7 @@ python3 scripts/stack_smoke_test.py --restart-check --homeserver http://127.0.0.
 ```
 
 If you change `HOST_CLIENT_PORT` or `HOST_DASHBOARD_PORT`, use `--client-url` or `--dashboard-url`, respectively, to pass the corresponding reachable URLs.
+If you change `MATRIX_SERVER_NAME`, use it instead of `matrix.localhost` in `--assistant-room-alias`, `--mind-room-alias`, `--assistant-user-id`, and `--mind-user-id`.
 
 This checks:
 - homeserver, dashboard, and client reachability
